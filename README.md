@@ -2,8 +2,6 @@
 
 A small cart that follows one chosen person indoors. An ESP32-CAM streams video to a laptop, the laptop tracks the person you select, and an ESP32 on the cart drives two encoder motors to keep up and stops when it gets too close.
 
-Built for IECE 442 at the University at Albany, Fall 2026.
-
 ![Cart from the side: plywood tray, rear drive wheels, front caster, camera mast](docs/images/side.jpg)
 
 ## How it works
