@@ -1,0 +1,5 @@
+# Only following mode needs these.
+# --sensor-test and --encoder-test run on the standard library alone.
+opencv-python
+ultralytics
+numpy
