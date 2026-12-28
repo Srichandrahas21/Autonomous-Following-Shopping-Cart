@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Following Cart</title>
+<meta name="description" content="A plywood cart that follows one chosen person indoors, using YOLO11 tracking on a laptop and an ESP32 motor controller with ultrasonic distance sensing.">
+<meta property="og:title" content="Smart Following Cart">
+<meta property="og:description" content="A plywood cart that follows one chosen person indoors and stops when it gets too close.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://srichandrahas21.github.io/Autonomous-Following-Shopping-Cart/">
+<meta property="og:image" content="https://srichandrahas21.github.io/Autonomous-Following-Shopping-Cart/images/side.jpg">
+<meta name="theme-color" content="#17494d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2317494d'/%3E%3Cpath d='M8 4h4v15h15v5H8z' fill='%23e6c48f'/%3E%3Ccircle cx='23' cy='26' r='4' fill='%23ffc928'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400..900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --wall:#17494d;      /* the lab's teal wall */
+  --wall-deep:#0f3437;
+  --table:#e3e7ea;     /* the grey tabletop */
+  --table-light:#f1f4f5;
+  --ply:#e6c48f;       /* plywood */
+  --ink:#102a2c;
+  --muted:#45595b;
+  --go:#ffc928;        /* signal wire */
+  --stop:#bf2430;      /* battery wire */
+  --line:#b4bfc3;
+  --gutter:clamp(1.25rem,5vw,5rem);
+  --measure:62ch;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--table);color:var(--ink);font-family:Overpass,"Segoe UI",system-ui,sans-serif;font-size:1.125rem;line-height:1.55}
+img{display:block;max-width:100%;height:auto}
+h1,h2,h3{line-height:1.08;margin:0;font-weight:800;letter-spacing:-.015em;text-wrap:balance}
+h2{font-size:clamp(1.9rem,3.6vw,3rem)}
+h3{font-size:1.35rem;line-height:1.25;letter-spacing:-.005em}
+p{margin:0;max-width:var(--measure)}
+a{color:inherit;text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:3px}
+:focus-visible{outline:3px solid var(--go);outline-offset:3px;box-shadow:0 0 0 3px var(--ink)}
+code{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:.92em}
+.wrap{padding-inline:var(--gutter);max-width:90rem;margin-inline:auto}
+
+/* Hero */
+.hero{background:var(--wall);color:#fff}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);max-width:none;padding-right:0;padding-left:max(var(--gutter),calc((100vw - 90rem)/2 + var(--gutter)))}
+.hero-copy{padding-block:clamp(2.5rem,6vw,5.5rem);padding-right:clamp(1.5rem,4vw,4rem);align-self:center}
+.hero h1{font-size:clamp(2.7rem,5.7vw,5.4rem);font-weight:900;line-height:.98;letter-spacing:-.03em}
+.hero-copy p{font-size:clamp(1.12rem,1.5vw,1.35rem);line-height:1.5;margin-top:1.5rem;max-width:34em}
+.actions{display:flex;flex-wrap:wrap;gap:1rem 1.75rem;align-items:center;margin-top:2rem}
+.button{background:var(--go);color:var(--ink);font-weight:800;text-decoration:none;padding:.8rem 1.35rem .7rem}
+.button:hover{background:#fff}
+.hero-photo{min-height:100%}
+.hero-photo img{width:100%;height:100%;object-fit:cover;object-position:56% 50%;max-height:46rem}
+
+/* Distance demo */
+.demo{background:var(--table-light)}
+.demo-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1.5rem 3rem;align-items:end;padding-top:clamp(2.5rem,5vw,4.5rem)}
+.demo-head p{margin-top:.9rem}
+.readout{min-width:15.5rem}
+.speed{font-size:clamp(3rem,6vw,4.75rem);font-weight:900;line-height:.9;letter-spacing:-.035em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.speed small{font-size:.36em;font-weight:700;letter-spacing:0}
+.state{font-weight:700;margin-top:.5rem}
+.state.is-stopped{color:var(--stop)}
+#stage{display:block;width:100%;touch-action:pan-y;user-select:none;-webkit-user-select:none;margin-top:1.25rem}
+#person{cursor:grab}
+#person:active{cursor:grabbing}
+#stage text{font-family:inherit;fill:var(--muted);font-size:15px}
+.control{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.4rem 1.25rem;align-items:center;padding-block:.75rem clamp(2.5rem,5vw,4rem)}
+.control label{font-weight:700}
+.control output{font-weight:700;font-variant-numeric:tabular-nums}
+.control input{grid-column:1/-1;accent-color:var(--wall);height:2rem;margin:0}
+.control p{grid-column:1/-1;font-size:1rem;color:var(--muted);max-width:75ch}
+
+/* Sections */
+section.plain{padding-block:clamp(3.5rem,7vw,6.5rem)}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,.85fr) minmax(0,1fr);gap:0;margin-top:2.75rem;align-items:stretch}
+.brain{padding:1.75rem 1.75rem 2rem}
+.brain p{margin-top:.75rem}
+.brain.laptop{background:#fff}
+.brain.cart{background:var(--ply)}
+.wires{display:flex;flex-direction:column;justify-content:center;gap:1.6rem;padding-block:1.5rem}
+.wire{padding:0 1rem;text-align:center;font-size:1rem;line-height:1.35}
+.wire::before{content:"";display:block;height:14px;margin:0 -.6rem .5rem}
+.to-laptop::before{background:var(--ink);clip-path:polygon(0 50%,14px 0,14px 40%,100% 40%,100% 60%,14px 60%,14px 100%)}
+.to-cart::before{background:var(--stop);clip-path:polygon(100% 50%,calc(100% - 14px) 0,calc(100% - 14px) 40%,0 40%,0 60%,calc(100% - 14px) 60%,calc(100% - 14px) 100%)}
+.steer{margin-top:2.5rem}
+
+.stops{background:var(--wall-deep);color:#fff}
+.stops-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2.5rem clamp(2rem,5vw,5rem);margin-top:2.5rem}
+.stops h3{padding-bottom:.75rem;border-bottom:3px solid var(--go)}
+.stops .manual h3{border-color:#ff8088}
+dl{margin:0}
+.stops dl div{padding-block:.95rem;border-bottom:1px solid #3c6063}
+dt{font-weight:700}
+dd{margin:.15rem 0 0;color:#cfdddd}
+
+.build-grid{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:clamp(1.5rem,3.5vw,3.5rem);margin-top:2.5rem;align-items:start}
+.board{position:relative;margin:0}
+.pin{position:absolute;transform:translate(-50%,-50%);width:2.1rem;height:2.1rem;border-radius:50%;background:var(--go);color:var(--ink);font-weight:900;font-size:1.05rem;line-height:2.3rem;text-align:center;box-shadow:0 0 0 3px var(--ink)}
+.parts{list-style:none;margin:0;padding:0;counter-reset:part}
+.parts li{counter-increment:part;display:grid;grid-template-columns:2.1rem 1fr;gap:.9rem;padding-block:.7rem;border-bottom:1px solid var(--line);line-height:1.4}
+.parts li:first-child{padding-top:0}
+.parts li::before{content:counter(part);width:2.1rem;height:2.1rem;border-radius:50%;background:var(--go);font-weight:900;font-size:1.05rem;line-height:2.3rem;text-align:center}
+.parts b{display:block}
+.mast{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.75fr);gap:clamp(1.5rem,3.5vw,3.5rem);margin-top:clamp(2rem,4vw,3.5rem);align-items:center}
+.mast img{width:100%;aspect-ratio:4/5;object-fit:cover;object-position:50% 40%}
+.mast p+p{margin-top:1rem}
+.mast h3+p{margin-top:.75rem}
+
+.run{background:#fff}
+.run-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(2rem,5vw,5rem)}
+.run p{margin-top:1rem}
+pre{margin:1.5rem 0 0;padding:1.25rem 1.4rem;background:var(--ink);color:#f1f4f5;overflow-x:auto;font-size:1rem;line-height:1.7}
+.keys{width:100%;border-collapse:collapse;margin-top:1.5rem}
+.keys th,.keys td{text-align:left;padding:.65rem 0;border-bottom:1px solid var(--line);vertical-align:top}
+.keys th{width:5.5rem;font-weight:800}
+.limits ul{margin:1.75rem 0 0;padding-left:1.2rem;max-width:var(--measure)}
+.limits li{margin-bottom:.7rem;padding-left:.3rem}
+
+footer{background:var(--wall);color:#fff;padding-block:clamp(2.5rem,5vw,4rem)}
+.foot{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2rem 4rem}
+.foot p+p{margin-top:.35rem}
+.foot b{font-size:1.35rem}
+.foot ul{list-style:none;margin:0;padding:0;columns:2;column-gap:3rem}
+.foot li{padding-block:.2rem}
+
+@media (max-width:60rem){
+  .hero-grid{grid-template-columns:1fr;padding-left:0}
+  .hero-copy{padding-inline:var(--gutter)}
+  .hero-photo img{max-height:none;aspect-ratio:4/3}
+  .split{grid-template-columns:1fr}
+  .wires{padding-block:1.75rem}
+  .wire{padding:0;text-align:left}
+  .wire::before{display:none}
+  .build-grid,.mast,.run-grid{grid-template-columns:1fr}
+  .foot{grid-template-columns:1fr}
+}
+@media (max-width:44rem){
+  body{font-size:1.0625rem}
+  .demo-head,.stops-grid{grid-template-columns:1fr}
+  .pin,.parts li::before{width:1.7rem;height:1.7rem;line-height:1.85rem;font-size:.9rem}
+  .pin{box-shadow:0 0 0 2px var(--ink)}
+  .parts li{grid-template-columns:1.7rem 1fr}
+  .foot ul{column-gap:1.5rem}
+}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <h1>A cart that follows you and knows when to stop</h1>
+      <p>Pick one person on the laptop screen. The cart tracks them through a camera on its mast, speeds up as they walk away, and cuts its motors when it gets within half a meter.</p>
+      <div class="actions">
+        <a class="button" href="https://github.com/Srichandrahas21/Autonomous-Following-Shopping-Cart">View the code on GitHub</a>
+        <a href="#distance">Try the distance control</a>
+      </div>
+    </div>
+    <div class="hero-photo">
+      <img src="images/side.jpg" width="1600" height="1200" alt="The cart on a lab table, seen from the side: a shallow plywood tray full of wiring, a tall mast with the camera at the front, a caster below it and a large drive wheel at the rear.">
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="demo" id="distance" aria-labelledby="distance-title">
+  <div class="wrap">
+    <div class="demo-head">
+      <div>
+        <h2 id="distance-title">Distance sets the speed</h2>
+        <p>Drag the person, or use the slider. The number is the speed the cart's firmware would ask for at that distance.</p>
+      </div>
+      <div class="readout">
+        <div class="speed"><span id="mps">0.54</span> <small>m/s</small></div>
+        <div class="state" id="state">Following at 1.2 mph</div>
+      </div>
+    </div>
+    <svg id="stage" aria-hidden="true"></svg>
+    <div class="control">
+      <label for="range">Distance to the person</label>
+      <output id="dist" for="range">1.00 m</output>
+      <input id="range" type="range" min="0.2" max="2" step="0.01" value="1">
+      <p>This uses the speed table and braking limit from <code>Control.h</code>, for a person standing in the center of the picture. The real cart ramps between speeds and also slows down to steer. Distances are to scale; the cart and person are not.</p>
+      <noscript><p>The interactive version needs JavaScript. The README lists the same speeds in a table.</p></noscript>
+    </div>
+  </div>
+</section>
+
+<section class="plain" aria-labelledby="how-title">
+  <div class="wrap">
+    <h2 id="how-title">The laptop picks who. The cart decides how.</h2>
+    <div class="split">
+      <div class="brain laptop">
+        <h3>Laptop</h3>
+        <p>YOLO11 finds the people in each video frame and BoT-SORT gives each one an ID. Once you choose an ID, the laptop reports only how far that person is from the center of the picture.</p>
+      </div>
+      <div class="wires">
+        <div class="wire to-laptop">
+          <b>To the laptop:</b> video from the ESP32-CAM, plus speed, distance and fault reports
+        </div>
+        <div class="wire to-cart">
+          <b>To the cart:</b> the person's position from −1 (left) to +1 (right), never a motor speed
+        </div>
+      </div>
+      <div class="brain cart">
+        <h3>Cart</h3>
+        <p>An ESP32 combines that position with its own distance and wheel-speed readings, 50 times a second. Because the motor decisions stay on the cart, it can still stop itself if the laptop or Wi-Fi drops out.</p>
+      </div>
+    </div>
+    <p class="steer">If the person is slightly off center, both wheels keep turning and the cart drives a gentle arc. Once they pass 40% of the way to the edge of the picture, it switches to a tighter turn until they are back within 20%. Each wheel has its own feedforward and PI speed controller, fed by its encoder.</p>
+  </div>
+</section>
+
+<section class="plain stops" aria-labelledby="stops-title">
+  <div class="wrap">
+    <h2 id="stops-title">Seven reasons to stop</h2>
+    <div class="stops-grid">
+      <div>
+        <h3>It carries on when the problem clears</h3>
+        <dl>
+          <div><dt>Something is 0.50 m away or closer</dt><dd>Motors off at once. It restarts after three good readings above 0.55 m.</dd></div>
+          <div><dt>The person drops out of view for a moment</dt><dd>It slows for up to 150 ms, then stops.</dd></div>
+          <div><dt>Video frames arrive late</dt><dd>It stops until three fresh frames match.</dd></div>
+          <div><dt>No ultrasonic echo for 250 ms while driving straight</dt><dd>It stops until three readings agree.</dd></div>
+        </dl>
+      </div>
+      <div class="manual">
+        <h3>It waits for you</h3>
+        <dl>
+          <div><dt>The person is missing for 2 seconds</dt><dd>You choose who to follow again.</dd></div>
+          <div><dt>Wi-Fi is lost, or no valid command arrives for 500 ms</dt><dd>You reset the fault.</dd></div>
+          <div><dt>A wheel stalls, or an encoder reads backwards or noisy</dt><dd>You reset the fault.</dd></div>
+        </dl>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="plain" aria-labelledby="build-title">
+  <div class="wrap">
+    <h2 id="build-title">What's in the tray</h2>
+    <div class="build-grid">
+      <figure class="board">
+        <img src="images/electronics.jpg" width="1600" height="1200" loading="lazy" alt="Looking down into the plywood tray: motor driver, breadboard with two boards and a chip, an inline fuse holder and a battery, joined by colored wires.">
+        <span class="pin" style="left:64.5%;top:31.5%" aria-hidden="true">1</span>
+        <span class="pin" style="left:26%;top:34%" aria-hidden="true">2</span>
+        <span class="pin" style="left:52.6%;top:27.2%" aria-hidden="true">3</span>
+        <span class="pin" style="left:43.9%;top:33.5%" aria-hidden="true">4</span>
+        <span class="pin" style="left:79%;top:44.5%" aria-hidden="true">5</span>
+        <span class="pin" style="left:35.5%;top:78%" aria-hidden="true">6</span>
+      </figure>
+      <ol class="parts">
+        <li><span><b>ESP32 DevKit V1</b> Runs the motor control and talks to the laptop</span></li>
+        <li><span><b>Cytron MDD10A</b> Drives both 12 V gearmotors</span></li>
+        <li><span><b>SN74LVC245AN</b> Drops the 5 V sensor signals to 3.3 V</span></li>
+        <li><span><b>DFR1015 buck converter</b> Makes 5 V from the battery</span></li>
+        <li><span><b>10 A fuse</b> In line with the battery and power switch</span></li>
+        <li><span><b>3S LiPo battery</b> 11.1 V, 5200 mAh</span></li>
+      </ol>
+    </div>
+    <div class="mast">
+      <img src="images/front.jpg" width="1200" height="1600" loading="lazy" alt="The cart from the front. The ESP32-CAM is taped to the top of the mast with the two round ultrasonic sensors just below it.">
+      <div>
+        <h3>Camera and distance sensor on the mast</h3>
+        <p>The ESP32-CAM streams video and creates the Wi-Fi network that the laptop and the cart both join. It shares only power and ground with the rest of the cart. The HC-SR04 ultrasonic sensor below it measures the distance to whatever is in front of it.</p>
+        <p>Under the tray, two DFRobot FIT0186 gearmotors with encoders turn 82.55 mm wheels set 508 mm apart. A caster supports the front.</p>
+        <p><a href="https://github.com/Srichandrahas21/Autonomous-Following-Shopping-Cart/blob/main/docs/WIRING.md">See every connection in the wiring guide</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="plain run" aria-labelledby="run-title">
+  <div class="wrap run-grid">
+    <div>
+      <h2 id="run-title">Running it</h2>
+      <p>Upload the firmware from the Arduino IDE, install the Python packages, then join the cart's Wi-Fi network. Test the sensor and wheels before you let it follow anyone.</p>
+<pre tabindex="0" aria-label="Commands"><code>python cart.py --sensor-test
+python cart.py --encoder-test
+python cart.py</code></pre>
+      <p><a href="https://github.com/Srichandrahas21/Autonomous-Following-Shopping-Cart#setup">Read the full setup steps</a></p>
+      <table class="keys">
+        <tr><th scope="row">F</th><td>Follow or resume</td></tr>
+        <tr><th scope="row">D</th><td>Slow to a pause and keep the same person</td></tr>
+        <tr><th scope="row">Space</th><td>Stop now, then choose a person again to move</td></tr>
+        <tr><th scope="row">R</th><td>Clear faults and the selection</td></tr>
+        <tr><th scope="row">Q</th><td>Stop and quit</td></tr>
+      </table>
+    </div>
+    <div class="limits">
+      <h2>Know its limits</h2>
+      <ul>
+        <li>This is a supervised indoor prototype, not a safety-rated system. Keep the power switch within reach.</li>
+        <li>Its one distance sensor faces forward. It can't see the sides or rear, and can't tell a person from a shelf.</li>
+        <li>It can't detect delay inside the camera's own video stream.</li>
+        <li>The Wi-Fi network is open and commands aren't authenticated, so use it only for supervised demos.</li>
+        <li>The speeds here are what the controller asks for. Actual speed and stopping distance depend on load, floor and battery.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <p><b>Smart Following Cart</b></p>
+      <p>Srichandrahas Atmakuri, Justin Clarke and Aaraiz Masood</p>
+    </div>
+    <ul>
+      <li><a href="https://github.com/Srichandrahas21/Autonomous-Following-Shopping-Cart">Repository</a></li>
+      <li><a href="https://github.com/Srichandrahas21/Autonomous-Following-Shopping-Cart/blob/main/docs/WIRING.md">Wiring</a></li>
+      <li><a href="https://github.com/Srichandrahas21/Autonomous-Following-Shopping-Cart/blob/main/docs/PROTOCOL.md">Protocol</a></li>
+      <li><a href="https://github.com/Srichandrahas21/Autonomous-Following-Shopping-Cart/blob/main/docs/CALIBRATION.md">Calibration</a></li>
+      <li><a href="https://github.com/Srichandrahas21/Autonomous-Following-Shopping-Cart/blob/main/docs/DIAGNOSTICS.md">Diagnostics</a></li>
+      <li><a href="https://github.com/Srichandrahas21/Autonomous-Following-Shopping-Cart/blob/main/LICENSE">License</a></li>
+    </ul>
+  </div>
+</footer>
+
+<script>
+(function(){
+  // Constants and formulas from firmware/SmartCartController/Config.h and Control.h
+  var STOP=0.50, RESTART=0.55, VMAX=0.894, BRAKE=0.60, REACT=0.40;
+  var D=[0.55,0.75,1.00,1.25,1.60], V=[0.312928,0.447040,0.536448,0.670560,VMAX];
+  function smooth(x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);}
+  function profile(d){
+    if(d<D[0]) return V[0]*smooth((d-STOP)/(RESTART-STOP));
+    for(var i=1;i<D.length;i++)
+      if(d<D[i]) return V[i-1]+(V[i]-V[i-1])*smooth((d-D[i-1])/(D[i]-D[i-1]));
+    return VMAX;
+  }
+  function clearance(d){
+    var c=Math.max(0,d-STOP);
+    return Math.max(0,-BRAKE*REACT+Math.sqrt(BRAKE*BRAKE*REACT*REACT+2*BRAKE*c));
+  }
+  function request(d){return d<=STOP?0:Math.min(VMAX,profile(d),clearance(d));}
+
+  var $=function(id){return document.getElementById(id);};
+  var svg=$('stage'), range=$('range'), NS='http://www.w3.org/2000/svg';
+  var MAXD=2.0, held=false, speed=0, geo=null, wheels=[], dot, drop, person;
+
+  function el(tag,attrs,parent,text){
+    var n=document.createElementNS(NS,tag);
+    for(var k in attrs) n.setAttribute(k,attrs[k]);
+    if(text!=null) n.textContent=text;
+    (parent||svg).appendChild(n); return n;
+  }
+
+  function draw(){
+    var W=Math.max(300,svg.clientWidth||svg.parentNode.clientWidth), small=W<640;
+    var H=small?350:430, floor=H-44, top=26, base=small?150:195;
+    var cartW=small?84:Math.min(250,W*.23), x0=cartW+(small?6:14), px=(W-x0-(small?22:46))/MAXD;
+    var X=function(d){return x0+d*px;}, Y=function(v){return base-(v/VMAX)*(base-top);};
+    geo={x0:x0,px:px,floor:floor,X:X,Y:Y,base:base};
+    svg.textContent=''; wheels=[];
+    svg.setAttribute('viewBox','0 0 '+W+' '+H); svg.style.height=H+'px';
+    range.style.marginLeft=(X(0.2)-8)+'px'; range.style.width=(1.8*px+16)+'px';
+
+    // Stop zone, from the curve down to the floor
+    el('rect',{x:X(0),y:top,width:STOP*px,height:floor-top,fill:'#bf2430',opacity:.12});
+    el('text',{x:X(STOP/2),y:top+20,'text-anchor':'middle',style:'fill:#a01b26;font-weight:700'},null,small?'Stop':'Motors off');
+
+    // Speed curve
+    [0,VMAX].forEach(function(v){el('path',{d:'M'+X(0)+' '+Y(v)+'H'+X(MAXD),stroke:'#b4bfc3','stroke-width':1});});
+    el('text',{x:X(MAXD),y:Y(0)-8,'text-anchor':'end'},null,'0 m/s');
+    el('text',{x:X(MAXD),y:Y(VMAX)+21,'text-anchor':'end'},null,small?'0.89':'0.894 m/s');
+    var p='M'+X(0)+' '+Y(0)+'H'+X(STOP);
+    for(var d=STOP;d<=MAXD+.001;d+=.01) p+='L'+X(d).toFixed(1)+' '+Y(request(d)).toFixed(1);
+    el('path',{d:p,fill:'none',stroke:'#17494d','stroke-width':4,'stroke-linejoin':'round'});
+
+    // Floor and tape measure
+    el('rect',{x:0,y:floor,width:W,height:5,fill:'#102a2c'});
+    for(var t=0;t<=20;t++){
+      var big=t%5===0;
+      el('path',{d:'M'+X(t/10)+' '+(floor+5)+'v'+(big?13:7),stroke:'#102a2c','stroke-width':big?2:1});
+      if(big) el('text',{x:X(t/10),y:floor+36,'text-anchor':'middle'},null,(t/10).toFixed(1)+(t===20||(!small)?' m':''));
+    }
+
+    // Cart: tray, mast at the front, caster, drive wheel at the rear
+    var s=cartW/250, g=el('g',{transform:'translate('+(x0-cartW)+' '+floor+') scale('+s+')'});
+    var mastH=small?300:205;
+    el('rect',{x:20,y:-92,width:216,height:44,fill:'#e6c48f'},g);
+    el('rect',{x:20,y:-54,width:216,height:6,fill:'#b98f55'},g);
+    el('path',{d:'M60 -92c10-34 46-38 62-4M96 -92c18-44 70-30 84 0',fill:'none',stroke:'#bf2430','stroke-width':3},g);
+    el('path',{d:'M78 -92c22-52 76-34 118 0',fill:'none',stroke:'#e0a800','stroke-width':3},g);
+    el('rect',{x:212,y:-mastH,width:16,height:mastH-90,fill:'#d3aa6c'},g);
+    el('rect',{x:226,y:-mastH+8,width:9,height:24,fill:'#102a2c'},g);
+    el('rect',{x:226,y:-mastH+42,width:18,height:16,rx:3,fill:'#2f6fb0'},g);
+    el('path',{d:'M206 -48l8 26',stroke:'#7c898c','stroke-width':6},g);
+    el('circle',{cx:214,cy:-15,r:15,fill:'#102a2c'},g);
+    var w=el('g',{},g); el('circle',{cx:0,cy:0,r:36,fill:'#102a2c'},w);
+    for(var a=0;a<5;a++) el('path',{d:'M0 -7V-24',stroke:'#aeb9bc','stroke-width':6,'stroke-linecap':'round',transform:'rotate('+a*72+')'},w);
+    wheels.push(w);
+
+    // Sensor beam and marker
+    drop=el('g',{});
+    drop.beam=el('path',{stroke:'#2f6fb0','stroke-width':2,'stroke-dasharray':'3 7'},drop);
+    drop.beamY=floor-(mastH-50)*s;
+    drop.line=el('path',{stroke:'#102a2c','stroke-width':1.5,'stroke-dasharray':'2 5'},drop);
+    dot=el('circle',{r:9,fill:'#ffc928',stroke:'#102a2c','stroke-width':3});
+
+    // Person, walking away; x=0 is the side facing the cart
+    person=el('g',{id:'person'});
+    var k=small?.72:.86, q=el('g',{transform:'scale('+k+')'},person);
+    el('rect',{x:-22,y:-215,width:96,height:222,fill:'transparent'},q);
+    el('path',{d:'M22 -92L8 -3M28 -92L46 -3',stroke:'#102a2c','stroke-width':15,'stroke-linecap':'round',fill:'none'},q);
+    el('path',{d:'M6 -5h14M44 -5h14',stroke:'#102a2c','stroke-width':10,'stroke-linecap':'round'},q);
+    el('rect',{x:2,y:-164,width:44,height:82,rx:14,fill:'#17494d'},q);
+    el('path',{d:'M24 -148L38 -96',stroke:'#0f3437','stroke-width':12,'stroke-linecap':'round'},q);
+    el('circle',{cx:26,cy:-186,r:18,fill:'#8a5a3c'},q);
+    el('path',{d:'M8 -186a18 18 0 0 1 32 -11l-14 6z',fill:'#102a2c'},q);
+    update();
+  }
+
+  function update(){
+    var d=+range.value, x=geo.X(d);
+    if(d<=STOP) held=true; else if(d>RESTART) held=false;
+    speed=held?0:request(d);
+    person.setAttribute('transform','translate('+x+' '+geo.floor+')');
+    dot.setAttribute('cx',x); dot.setAttribute('cy',geo.Y(speed));
+    drop.line.setAttribute('d','M'+x+' '+geo.Y(speed)+'V'+geo.floor);
+    drop.beam.setAttribute('d','M'+(geo.x0+2)+' '+drop.beamY+'H'+Math.max(geo.x0+2,x));
+    $('mps').textContent=speed.toFixed(2);
+    $('dist').textContent=d.toFixed(2)+' m';
+    var msg=held?(d<=STOP?'Stopped, too close':'Waiting for more than 0.55 m'):'Following at '+(speed*2.236936).toFixed(1)+' mph';
+    $('state').textContent=msg;
+    $('state').classList.toggle('is-stopped',held);
+    range.setAttribute('aria-valuetext',d.toFixed(2)+' meters. '+msg);
+    if(speed>0) spin();
+  }
+
+  // Wheel turns at the requested speed for an 82.55 mm wheel
+  var still=window.matchMedia('(prefers-reduced-motion: reduce)'), angle=0, last=0, running=false, visible=true;
+  function place(){wheels.forEach(function(w){w.setAttribute('transform','translate(62 -36) rotate('+angle+')');});}
+  function spin(){if(!running&&!still.matches&&visible){running=true;last=0;requestAnimationFrame(tick);}}
+  function tick(t){
+    if(last) angle=(angle+speed/0.041275*(Math.min(50,t-last)/1000)*57.2958)%360;
+    last=t; place();
+    if(speed>0&&visible&&!still.matches) requestAnimationFrame(tick); else running=false;
+  }
+  if('IntersectionObserver' in window) new IntersectionObserver(function(e){visible=e[0].isIntersecting;if(visible&&speed>0)spin();}).observe(svg);
+
+  var grab=null;
+  function at(e){return (e.clientX-svg.getBoundingClientRect().left-geo.x0)/geo.px;}
+  svg.addEventListener('pointerdown',function(e){
+    if(!person.contains(e.target)) return;
+    grab=at(e)-range.value; svg.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  svg.addEventListener('pointermove',function(e){if(grab!==null){range.value=at(e)-grab;update();}});
+  ['pointerup','pointercancel'].forEach(function(n){svg.addEventListener(n,function(){grab=null;});});
+  range.addEventListener('input',update);
+
+  var seen=0;
+  function layout(){if(svg.clientWidth!==seen){seen=svg.clientWidth;draw();place();}}
+  window.addEventListener('resize',layout); layout();
+  window.cartSpeed=request;
+})();
+</script>
+</body>
+</html>
